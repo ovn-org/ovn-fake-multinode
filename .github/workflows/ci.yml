@@ -17,7 +17,7 @@ jobs:
           - url: ""
             base: ""
           # Latest Ubuntu base image
-          - url: ubuntu:rolling
+          - url: docker.io/library/ubuntu:rolling
             base: ubuntu
     env:
       RUNC_CMD: podman
@@ -46,7 +46,9 @@ jobs:
         run: |
           . .ci/util.sh
           sudo_preserve_env
-      - name: Build images
+      - name: Build base image
+        run: sudo ./ovn_cluster.sh build-base
+      - name: Build OVN image
         run: sudo ./ovn_cluster.sh build
       - name: Start basic cluster
         run: sudo ./ovn_cluster.sh start

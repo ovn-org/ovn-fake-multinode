@@ -48,13 +48,15 @@ dnf install -y --skip-broken \
   openssl \
   openssl-devel \
   perf \
+  pkgconf-pkg-config \
   procps-ng \
   python3 \
   python3-devel \
   python3-pip \
   python3-psutil \
-  python3-six \
   python3-pyroute2 \
+  python3-six \
+  python3-sortedcontainers \
   tcpdump \
   unbound-devel \
   uuid \

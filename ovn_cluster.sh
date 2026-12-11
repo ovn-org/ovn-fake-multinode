@@ -11,6 +11,7 @@ CENTRAL_IMAGE=${CENTRAL_IMAGE:-"ovn/ovn-multi-node:latest"}
 CHASSIS_IMAGE=${CHASSIS_IMAGE:-"ovn/ovn-multi-node:latest"}
 GW_IMAGE=${GW_IMAGE:-"ovn/ovn-multi-node:latest"}
 RELAY_IMAGE=${RELAY_IMAGE:-"ovn/ovn-multi-node:latest"}
+BASE_IMAGE=${BASE_IMAGE:-"ovn/ovn-multi-node-base:latest"}
 
 USE_OVN_RPMS="${USE_OVN_RPMS:-no}"
 USE_OVN_DEBS="${USE_OVN_DEBS:-no}"
@@ -19,7 +20,6 @@ OS_BASE=${OS_BASE:-"fedora"}
 OS_IMAGE=${OS_IMAGE:-"quay.io/fedora/fedora:latest"}
 OS_IMAGE_PULL_RETRIES=${OS_IMAGE_PULL_RETRIES:-40}
 OS_IMAGE_PULL_INTERVAL=${OS_IMAGE_PULL_INTERVAL:-5}
-USE_OVSDB_ETCD=${USE_OVSDB_ETCD:-no}
 CHASSIS_PREFIX="${CHASSIS_PREFIX:-ovn-chassis-}"
 GW_PREFIX="ovn-gw-"
 
@@ -70,7 +70,6 @@ OVN_DP_TYPE="${OVN_DP_TYPE:-system}"
 INLINE_BR_EX="${INLINE_BR_EX:-no}"
 
 ENABLE_SSL="${ENABLE_SSL:=yes}"
-ENABLE_ETCD="${ENABLE_ETCD:=no}"
 REMOTE_PROT=ssl
 
 if [ "$ENABLE_SSL" != "yes" ]; then
@@ -732,15 +731,7 @@ function start() {
         for name in "${CENTRAL_NAMES[@]}"; do
             [ "$OVN_DB_CLUSTER" = "yes" ] && CENTRAL=${name}-1 || CENTRAL=${name}
 
-            if [ "$ENABLE_ETCD" == "yes" ]; then
-                CENTRAL=${name}
-                echo "Starting ovsdb-etcd in ${name} container"
-                ${RUNC_CMD} exec --detach ${name} bash -c "/run_ovsdb_etcd.sh"
-                sleep 2
-                ${RUNC_CMD} exec --detach ${name} bash -c "/run_ovsdb_etcd_sb.sh"
-                ${RUNC_CMD} exec --detach ${name} bash -c "/run_ovsdb_etcd_nb.sh"
-                ${RUNC_CMD} exec ${name} ${OVNCTL_PATH} --ovn-manage-ovsdb=no start_northd
-            elif [ "$OVN_DB_CLUSTER" = "yes" ]; then
+            if [ "$OVN_DB_CLUSTER" = "yes" ]; then
                 start-db-cluster ${name}
             else
                 ${RUNC_CMD} exec ${CENTRAL} ${OVNCTL_PATH} start_northd
@@ -1003,41 +994,23 @@ function start-chassis() {
 }
 
 function os-image-pull() {
-    cmd="${RUNC_CMD} pull ${OS_IMAGE}"
-    retries=0
-    until [ $retries -ge ${OS_IMAGE_PULL_RETRIES} ]
-    do
-        $cmd && return
-        sleep ${OS_IMAGE_PULL_INTERVAL}
+    local retries=0
+    until [ "$retries" -ge "$OS_IMAGE_PULL_RETRIES" ]; do
+        ${RUNC_CMD} pull "$OS_IMAGE" && return
+        sleep "$OS_IMAGE_PULL_INTERVAL"
         ((retries++)) ||:
     done
     echo >&2 "retry failure limit reached"
     exit 1
 }
 
-function cleanup() {
-    [ -n "$DO_RM_OVS" ] && rm -rf ovs ||:
-    [ -n "$DO_RM_OVN" ] && rm -rf ovn ||:
-}
-
-function build-images() {
-    trap cleanup EXIT
-    # Copy dbus.service to a place where image build can see it
-    cp -v /usr/lib/systemd/system/dbus.service . 2>/dev/null || touch dbus.service
-    sed -i 's/OOMScoreAdjust=-900//' ./dbus.service 2>/dev/null || :
-
+function build-base-image() {
     os-image-pull
-    ${RUNC_CMD} build -t ovn/cinc --build-arg OS_IMAGE=${OS_IMAGE} \
-    --build-arg OS_BASE=${OS_BASE} -f image/cinc/Dockerfile .
-
-    ${RUNC_CMD} build -t ovn/ovn-multi-node --build-arg OVS_SRC_PATH=ovs \
-    --build-arg OVN_SRC_PATH=ovn --build-arg USE_OVN_RPMS=${USE_OVN_RPMS} \
-    --build-arg USE_OVN_DEBS=${USE_OVN_DEBS} \
-    --build-arg OVN_CFLAGS="${OVN_CFLAGS}" \
-    --build-arg EXTRA_OPTIMIZE=${EXTRA_OPTIMIZE} \
-    --build-arg INSTALL_UTILS_FROM_SOURCES=${INSTALL_UTILS_FROM_SOURCES} \
-    --build-arg USE_OVSDB_ETCD=${USE_OVSDB_ETCD} \
-    -f  image/ovn/Dockerfile .
+    ${RUNC_CMD} build --pull=false -t "$BASE_IMAGE" \
+        --build-arg OS_IMAGE="$OS_IMAGE" \
+        --build-arg OS_BASE="$OS_BASE" \
+        --build-arg INSTALL_UTILS_FROM_SOURCES="$INSTALL_UTILS_FROM_SOURCES" \
+        image/base
 }
 
 function check-for-ovn-rpms() {
@@ -1050,48 +1023,63 @@ function check-for-ovn-debs() {
     ls ovn*.deb > /dev/null 2>&1 || USE_OVN_DEBS=no
 }
 
-function build-images-with-ovn-rpms() {
-    mkdir -p ovs
-    mkdir -p ovn
-    DO_RM_OVN='yes'
-    DO_RM_OVN='yes'
-    build-images
-}
-
-function build-images-with-ovn-debs() {
-    mkdir -p ovs
-    mkdir -p ovn
-    DO_RM_OVN='yes'
-    DO_RM_OVN='yes'
-    build-images
-}
-
-function build-images-with-ovn-sources() {
-    if [ ! -d ./ovs ]; then
-	    echo "OVS_SRC_PATH = $OVS_SRC_PATH"
-	    if [ "${OVS_SRC_PATH}" = "" ]; then
-            echo "Set the OVS_SRC_PATH var pointing to the location of ovs source code."
-            exit 1
-	    fi
-
-	    rm -rf ./ovs
-	    cp -rf $OVS_SRC_PATH ./ovs
-	    DO_RM_OVS='yes'
+function build-ovn-image() (
+    check-for-ovn-rpms
+    check-for-ovn-debs
+    if [ "$USE_OVN_RPMS" = "yes" ] && [ "$USE_OVN_DEBS" = "yes" ]; then
+        echo "Do not keep both OVN RPM and DEB packages in the build directory." >&2
+        exit 1
     fi
 
-    if [ ! -d ./ovn ]; then
-	    echo "OVN_SRC_PATH = $OVN_SRC_PATH"
-	    if [ "${OVN_SRC_PATH}" = "" ]; then
-            echo "Set the OVN_SRC_PATH var pointing to the location of ovn source code."
+    local context
+    context=$(mktemp -d)
+    trap 'rm -rf -- "$context"' EXIT
+    mkdir "$context/input"
+    cp -- image/ovn/Dockerfile install_ovn.sh "$context/"
+
+    if [ "$USE_OVN_RPMS" = "yes" ]; then
+        echo "Building image using OVN RPMs"
+        cp -- ./*.rpm "$context/input/"
+    elif [ "$USE_OVN_DEBS" = "yes" ]; then
+        echo "Building image using OVN DEBs"
+        cp -- ./*.deb "$context/input/"
+    else
+        echo "Building image using OVN/OVS sources"
+        local ovs_src=./ovs ovn_src=./ovn
+        [ -d "$ovs_src" ] || ovs_src=$OVS_SRC_PATH
+        [ -d "$ovn_src" ] || ovn_src=$OVN_SRC_PATH
+        if [ -z "$ovs_src" ] || [ ! -f "$ovs_src/boot.sh" ]; then
+            echo "Set OVS_SRC_PATH to a local OVS source tree." >&2
             exit 1
-	    fi
-	    rm -rf ovn
-	    cp -rf $OVN_SRC_PATH ovn
-	    DO_RM_OVN='yes'
+        fi
+        if [ -z "$ovn_src" ] || [ ! -f "$ovn_src/boot.sh" ]; then
+            echo "Set OVN_SRC_PATH to a local OVN source tree." >&2
+            exit 1
+        fi
+        if [ ! -f "$ovn_src/ovs/boot.sh" ]; then
+            git -C $ovn_src submodule update --init --depth 1
+        fi
+        cp -a -- "$ovs_src/." "$context/input/ovs"
+        cp -a -- "$ovn_src/." "$context/input/ovn"
     fi
 
-    build-images
-}
+    if [ "$USE_OVN_RPMS" = "yes" ] || [ "$USE_OVN_DEBS" = "yes" ]; then
+        build-base-image
+    else
+        if ! ${RUNC_CMD} image inspect "$BASE_IMAGE" >/dev/null 2>&1; then
+            echo "Base image $BASE_IMAGE is missing; building it first."
+            build-base-image
+        fi
+    fi
+
+    ${RUNC_CMD} build -t ovn/ovn-multi-node \
+        --build-arg BASE_IMAGE="$BASE_IMAGE" \
+        --build-arg USE_OVN_RPMS="$USE_OVN_RPMS" \
+        --build-arg USE_OVN_DEBS="$USE_OVN_DEBS" \
+        --build-arg OVN_CFLAGS="$OVN_CFLAGS" \
+        --build-arg EXTRA_OPTIMIZE="$EXTRA_OPTIMIZE" \
+        "$context"
+)
 
 function run-command() {
     ovn_central_name=$1
@@ -1192,23 +1180,11 @@ case "${1:-""}" in
         del-ovs-container-ports $2
         stop-container $2
         ;;
+    build-base)
+        build-base-image
+        ;;
     build)
-        check-for-ovn-rpms
-        check-for-ovn-debs
-        if [ "$USE_OVN_RPMS" == "yes" ] && [ "$USE_OVN_DEBS" == "yes" ] ; then
-            echo "Do not keep rpm and deb packages on the same directory or enable both package manager!"
-            exit 1
-        fi 
-        if [ "$USE_OVN_RPMS" == "yes" ] ; then
-	    echo "Building images using OVN rpms"
-            build-images-with-ovn-rpms
-	elif [ "$USE_OVN_DEBS" == "yes" ] ; then
-            echo "Building images using OVN debs"
-            build-images-with-ovn-debs
-        else
-            echo "Building images using OVN/OVS sources"
-            build-images-with-ovn-sources
-        fi
+        build-ovn-image
         ;;
     set-ovn-remote)
         set_node_names

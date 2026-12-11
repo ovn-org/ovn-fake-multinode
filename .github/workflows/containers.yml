@@ -1,0 +1,53 @@
+name: Base images
+on:
+  workflow_dispatch:
+  # Build every Monday at 00:00 UTC.
+  schedule:
+    - cron: '0 0 * * 1'
+
+env:
+  IMAGE_REGISTRY: ghcr.io
+  IMAGE_NAMESPACE: ovn-org
+  IMAGE_NAME: ovn-multi-node-base
+
+jobs:
+  base-image:
+    if: github.repository == 'ovn-org/ovn-fake-multinode'
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: fedora
+            os_image: quay.io/fedora/fedora:latest
+          - distro: ubuntu
+            os_image: docker.io/library/ubuntu:rolling
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Build base image
+        id: build-image
+        uses: redhat-actions/buildah-build@v2
+        with:
+          image: ${{ env.IMAGE_NAME }}
+          tags: ${{ matrix.distro }}
+          archs: amd64, arm64
+          context: image/base
+          dockerfiles: image/base/Dockerfile
+          build-args: |
+            OS_BASE=${{ matrix.distro }}
+            OS_IMAGE=${{ matrix.os_image }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+      - name: Push to registry
+        uses: redhat-actions/push-to-registry@v2
+        with:
+          image: ${{ steps.build-image.outputs.image }}
+          tags: ${{ steps.build-image.outputs.tags }}
+          registry: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAMESPACE }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
