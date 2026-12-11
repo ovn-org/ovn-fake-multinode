@@ -19,20 +19,26 @@ Step 1: Build the container images
 By default, podman is used (users can control the container runtime through
 the `RUNC_CMD` environment variable):
 ```
-sudo OVN_SRC_PATH=<path_to_ovn_src_folder> OVS_SRC_PATH=<path_to_ovs_src_folder> ./ovn_cluster.sh build
+sudo OVN_SRC_PATH=/path/to/ovn OVS_SRC_PATH=/path/to/ovs ./ovn_cluster.sh build
 ```
 
 This will create 2 container images
 
-- **ovn/cinc**: base image that gives us the nesting capability
-- **ovn/ovn-multi-node**: built on top of cinc where ovs+ovn is compiled and installed
+- **ovn/ovn-multi-node-base**: base image with systemd and build dependencies
+- **ovn/ovn-multi-node**: built on top of the base image with OVS and OVN installed
 
-By default, these container images are built on top of `fedora:latest`. This behavior can be controlled
-by two environment variables:
+For source builds, `build` creates the base image if it is missing. Run
+`sudo ./ovn_cluster.sh build-base` to build it separately.
+
+By default, the base image is built on top of `fedora:latest`. This behavior can
+be controlled by the following environment variables:
 
 - `OS_IMAGE`: URL from which the base OCI image is pulled (default: `quay.io/fedora/fedora:latest`)
 - `OS_BASE`: Which OS is used for the base OCI image. Supported values are `fedora` and `ubuntu`
   (default: `fedora`)
+- `BASE_IMAGE`: tag for the base image (default: `ovn/ovn-multi-node-base:latest`).
+  Set it for both `build-base` and `build` to use a different tag.
+- `INSTALL_UTILS_FROM_SOURCES=yes`: include the optional uperf utilities when running `build-base`.
 
 When compiling OVN with `./ovn_cluster.sh build`, you can specify the exact compiler flags to use by exporting an `OVN_CFLAGS` environment variable.
 

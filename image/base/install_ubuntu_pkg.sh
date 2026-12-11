@@ -49,9 +49,10 @@ apt install -yq --no-install-recommends \
   python3-dev \
   python3-pip \
   python3-psutil \
-  python3-six \
-  python3-systemd \
   python3-pyroute2 \
+  python3-six \
+  python3-sortedcontainers \
+  python3-systemd \
   tcpdump \
   netcat-traditional \
   uuid

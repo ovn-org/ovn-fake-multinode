@@ -20,7 +20,7 @@ if [ "$install_utils" != "yes" ]; then
     exit 0
 fi
 
-# Use this script to install any utilities from sources.
+# Install optional utilities in the base image.
 
 mkdir -p /root/utilities
 

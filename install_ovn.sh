@@ -35,7 +35,7 @@ fi
 if [ "$use_ovn_rpm" = "yes" ]; then
     ls ovn*.rpm > /dev/null || exit 1
     dnf install -y /*.rpm
-elif [ "$use_ovn_debs" = "yes" ]; then 
+elif [ "$use_ovn_debs" = "yes" ]; then
     ls ovn*.deb > /dev/null || exit 1
     apt update
     apt install -y /*.deb
@@ -54,15 +54,11 @@ else
     enable_shared=no \
       extra_cflags="`pkg-config --cflags libopenvswitch`" \
       extra_libs="-Wl,-Bstatic -lopenvswitch -Wl,-Bdynamic ${pkgcfg_libs}" \
-      python3 -m pip install --verbose --compile .
+      python3 -m pip install --no-index --no-build-isolation --verbose --compile .
     popd #/ovs/python
 
     # Build OVS libraries from submodule, needed by OVN.
-    cd /ovn
-    rm -rf ./ovs
-    git submodule update --init --depth 1
-
-    cd ./ovs
+    cd /ovn/ovs
     # build. Note: no explicit install is needed here.
     ./boot.sh
     ./configure --localstatedir="/var" --sysconfdir="/etc" --prefix="/usr" \
@@ -88,11 +84,11 @@ pushd /opt/ovn
 $OVS_PKI req+sign ovn switch
 popd
 
-# remove unused packages to make the container light weight.
-dnf autoremove -y || apt autoremove -y
-
-# Clean all object files
-if [ "$use_ovn_rpm" = "no" ] && [ "$use_ovn_debs" = "no" ]; then
+if [ "$use_ovn_rpm" = "yes" ] || [ "$use_ovn_debs" = "yes" ]; then
+    # Remove unused packages to keep the container lightweight.
+    dnf autoremove -y || apt autoremove -y
+else
+    # Clean all object files.
     cd /ovs
     make distclean
     cd /ovn

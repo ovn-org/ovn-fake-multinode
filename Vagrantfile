@@ -13,6 +13,7 @@ SCRIPT
 
 $build_images = <<SCRIPT
 cd /vagrant && \
+./ovn_cluster.sh build-base && \
 OVN_SRC_PATH=./ovn OVS_SRC_PATH=./ovs time ./ovn_cluster.sh build
 SCRIPT
 
