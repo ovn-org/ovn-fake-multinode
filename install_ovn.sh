@@ -40,8 +40,6 @@ elif [ "$use_ovn_debs" = "yes" ]; then
     apt update
     apt install -y /*.deb
 else
-    mkdir -p /root/ovsdb-etcd/schemas
-
     # Build OVS binaries and install them.
     cd /ovs
     ./boot.sh
@@ -49,7 +47,6 @@ else
         --enable-ssl --disable-libcapng --enable-Werror CFLAGS="${cflags}"
     make -j$(($(nproc) + 1)) V=0
     make install
-    cp ./ovsdb/_server.ovsschema /root/ovsdb-etcd/schemas/
 
     # Install python IDL with built-in C extensions.
     pushd /ovs/python
@@ -80,8 +77,6 @@ else
     CFLAGS="${cflags}"
     make -j$(($(nproc) + 1)) V=0
     make install
-    cp ./ovn-nb.ovsschema /root/ovsdb-etcd/schemas/
-    cp ./ovn-sb.ovsschema /root/ovsdb-etcd/schemas/
 fi
 
 # Generate SSL certificates.

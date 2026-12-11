@@ -19,7 +19,6 @@ OS_BASE=${OS_BASE:-"fedora"}
 OS_IMAGE=${OS_IMAGE:-"quay.io/fedora/fedora:latest"}
 OS_IMAGE_PULL_RETRIES=${OS_IMAGE_PULL_RETRIES:-40}
 OS_IMAGE_PULL_INTERVAL=${OS_IMAGE_PULL_INTERVAL:-5}
-USE_OVSDB_ETCD=${USE_OVSDB_ETCD:-no}
 CHASSIS_PREFIX="${CHASSIS_PREFIX:-ovn-chassis-}"
 GW_PREFIX="ovn-gw-"
 
@@ -70,7 +69,6 @@ OVN_DP_TYPE="${OVN_DP_TYPE:-system}"
 INLINE_BR_EX="${INLINE_BR_EX:-no}"
 
 ENABLE_SSL="${ENABLE_SSL:=yes}"
-ENABLE_ETCD="${ENABLE_ETCD:=no}"
 REMOTE_PROT=ssl
 
 if [ "$ENABLE_SSL" != "yes" ]; then
@@ -732,15 +730,7 @@ function start() {
         for name in "${CENTRAL_NAMES[@]}"; do
             [ "$OVN_DB_CLUSTER" = "yes" ] && CENTRAL=${name}-1 || CENTRAL=${name}
 
-            if [ "$ENABLE_ETCD" == "yes" ]; then
-                CENTRAL=${name}
-                echo "Starting ovsdb-etcd in ${name} container"
-                ${RUNC_CMD} exec --detach ${name} bash -c "/run_ovsdb_etcd.sh"
-                sleep 2
-                ${RUNC_CMD} exec --detach ${name} bash -c "/run_ovsdb_etcd_sb.sh"
-                ${RUNC_CMD} exec --detach ${name} bash -c "/run_ovsdb_etcd_nb.sh"
-                ${RUNC_CMD} exec ${name} ${OVNCTL_PATH} --ovn-manage-ovsdb=no start_northd
-            elif [ "$OVN_DB_CLUSTER" = "yes" ]; then
+            if [ "$OVN_DB_CLUSTER" = "yes" ]; then
                 start-db-cluster ${name}
             else
                 ${RUNC_CMD} exec ${CENTRAL} ${OVNCTL_PATH} start_northd
@@ -1036,7 +1026,6 @@ function build-images() {
     --build-arg OVN_CFLAGS="${OVN_CFLAGS}" \
     --build-arg EXTRA_OPTIMIZE=${EXTRA_OPTIMIZE} \
     --build-arg INSTALL_UTILS_FROM_SOURCES=${INSTALL_UTILS_FROM_SOURCES} \
-    --build-arg USE_OVSDB_ETCD=${USE_OVSDB_ETCD} \
     -f  image/ovn/Dockerfile .
 }
 
